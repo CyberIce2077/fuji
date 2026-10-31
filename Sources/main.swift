@@ -14,6 +14,7 @@ import SwiftUI
     @Published var keymap = [UInt8](repeating: 0, count: 218)
     @Published var from = positions.firstIndex(of: "CapsLock")!
     @Published var to = usages["ControlLeft"]!
+    @Published var autoOff = Agent.installed
     var keyboard: Keyboard?
 
     func connect() {
@@ -64,6 +65,16 @@ import SwiftUI
             status = "Saved to keyboard."
         } catch {
             keyboard = nil
+            status = "\(error)"
+        }
+    }
+
+    func setAutoOff(_ on: Bool) {
+        do {
+            try Agent.setInstalled(on)
+            autoOff = on
+        } catch {
+            autoOff = Agent.installed
             status = "\(error)"
         }
     }
@@ -123,6 +134,13 @@ struct ContentView: View {
                     Button("Reset all keys") { for pos in model.remaps { model.remap(pos, to: nil) } }
                 }
             }
+            Section {
+                Toggle("Lights off when the Mac sleeps, locks or shuts down",
+                       isOn: Binding(get: { model.autoOff }, set: { model.setAutoOff($0) }))
+            } footer: {
+                Text("Runs a tiny background helper that starts at login.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             HStack {
                 Text(model.keyboard == nil ? model.status : "Firmware \(model.firmware)\n\(model.status)")
                     .font(.caption).foregroundStyle(.secondary)
@@ -133,6 +151,7 @@ struct ContentView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollIndicators(.never)
         .frame(width: 440)
         .fixedSize(horizontal: false, vertical: true)
         .onAppear { model.connect() }
@@ -153,4 +172,5 @@ struct FujiApp: App {
 }
 
 if CommandLine.arguments.contains("--selftest") { selftest(); exit(0) }
+if CommandLine.arguments.contains("--agent") { Agent.run() }
 FujiApp.main()
