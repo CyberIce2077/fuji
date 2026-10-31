@@ -1,18 +1,14 @@
-# fuji
+# Fuji
 
-Tiny macOS CLI for the Dark Project 87 Fuji (Dpone 87, USB `1a2c:1513` ISO / `1a2c:1514` ANSI).
-Settings are written into the keyboard's own memory, so nothing has to keep running.
+Tiny native macOS app for the Dark Project 87 Fuji (Dpone 87, USB `1a2c:1513` ISO / `1a2c:1514` ANSI).
+Settings are written into the keyboard's own memory, so the app doesn't need to keep running: set things up, save, quit.
+
+- Lighting: effect, brightness, speed, direction, color or rainbow
+- Key remaps
 
 ```sh
-swift build -c release && cp .build/release/fuji /usr/local/bin/
-
-fuji info
-fuji light wave -d left -s 3 --rainbow
-fuji light solid -c ff8800 -b 80
-fuji remap CapsLock ControlLeft
-fuji remap            # list remaps
-fuji remap reset
+make install   # builds build/Fuji.app and copies it to /Applications
+make check     # protocol self-test
 ```
 
-Effects: wave, solid, breathing, reactive, winnower, cycle, plum, shoot, spiral.
-Key names follow the web `KeyboardEvent.code` names (`KeyA`, `Digit1`, `CapsLock`, `MetaLeft`, ...).
+Needs macOS 14+ on Apple silicon and the Xcode Command Line Tools.
