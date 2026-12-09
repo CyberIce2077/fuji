@@ -44,6 +44,9 @@ LaunchAgent (`~/Library/LaunchAgents/io.github.cyberice2077.fuji.agent.plist`) t
 | Next login | lights back |
 
 The helper has no window and no Dock icon. Turn the toggle off to remove it.
+
+**Save to Keyboard** also keeps a copy of your settings on the Mac. At login and after the Mac wakes from sleep,
+the helper compares the keyboard with that copy and writes it back if the keyboard has gone back to its rainbow defaults.
 It points at wherever Fuji was when you enabled it, so install to /Applications first.
 
 ## Supported keyboards

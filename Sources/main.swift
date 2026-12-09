@@ -62,6 +62,7 @@ import SwiftUI
         do {
             try kb.setLighting(effect, params)
             try kb.setKeymap(keymap)
+            UserDefaults.standard.set(Data([effect] + params + keymap), forKey: Agent.savedKey)
             status = "Saved to keyboard."
         } catch {
             keyboard = nil

@@ -6,6 +6,7 @@ import AppKit
 enum Agent {
     static let label = "io.github.cyberice2077.fuji.agent"
     static let parkedKey = "parkedLighting" // [effect, brightness, 0xff, flags, r, g, b]
+    static let savedKey = "savedSettings" // [effect, 6 params, 218 keymap], written on Save to Keyboard
     static var plist: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist")
     }
@@ -20,16 +21,31 @@ enum Agent {
         try? kb.setLighting(effect, p)
     }
 
-    static func on() {
-        guard !locked, let d = UserDefaults.standard.data(forKey: parkedKey), d.count == 7, let kb = try? Keyboard() else { return }
-        let b = [UInt8](d)
-        if (try? kb.setLighting(b[0], Array(b[1...]))) != nil { UserDefaults.standard.removeObject(forKey: parkedKey) }
+    static func on(restoring: Bool = false) {
+        guard !locked, let kb = try? Keyboard() else { return }
+        if let d = UserDefaults.standard.data(forKey: parkedKey), d.count == 7 {
+            let b = [UInt8](d)
+            guard (try? kb.setLighting(b[0], Array(b[1...]))) != nil else { return }
+            UserDefaults.standard.removeObject(forKey: parkedKey)
+        }
+        if restoring { restore(kb) }
+    }
+
+    // The keyboard has been seen dropping back to factory rainbow after a reboot,
+    // so rewrite the last saved settings whenever the keyboard no longer matches them.
+    static func restore(_ kb: Keyboard) {
+        guard let d = UserDefaults.standard.data(forKey: savedKey), d.count == 225,
+              let e = try? kb.currentEffect(), let p = try? kb.params(e), let m = try? kb.keymap() else { return }
+        let s = [UInt8](d)
+        guard [e] + p + m != s else { return }
+        try? kb.setLighting(s[0], Array(s[1..<7]))
+        try? kb.setKeymap(Array(s[7...]))
     }
 
     // USB can take a moment to come back after wake, so try again shortly after.
-    static func onSoon() {
-        on()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { on() }
+    static func onSoon(restoring: Bool = false) {
+        on(restoring: restoring)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { on(restoring: restoring) }
     }
 
     static func run() -> Never {
@@ -37,13 +53,12 @@ enum Agent {
         for n in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.willPowerOffNotification] {
             ws.addObserver(forName: n, object: nil, queue: .main) { _ in off() }
         }
-        for n in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
-            ws.addObserver(forName: n, object: nil, queue: .main) { _ in onSoon() }
-        }
+        ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in onSoon(restoring: true) }
+        ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { _ in onSoon() }
         let dn = DistributedNotificationCenter.default()
         dn.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in locked = true; off() }
         dn.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in locked = false; onSoon() }
-        on() // login after a shutdown that turned the lights off
+        onSoon(restoring: true) // login: undo the shutdown lights-off, and any reset during the reboot
         NSApplication.shared.setActivationPolicy(.prohibited)
         NSApplication.shared.run()
         exit(0)
