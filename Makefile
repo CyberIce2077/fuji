@@ -1,4 +1,5 @@
-APP := build/Fuji.app
+# Spotlight skips folders ending in .noindex, so only the installed app shows up in search.
+APP := build.noindex/Fuji.app
 BIN := $(APP)/Contents/MacOS/Fuji
 
 $(BIN): Sources/*.swift Info.plist Resources/AppIcon.icns
@@ -20,6 +21,6 @@ install: $(BIN)
 	open /Applications/Fuji.app
 
 clean:
-	rm -rf build
+	rm -rf build.noindex
 
 .PHONY: check install clean

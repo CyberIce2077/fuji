@@ -25,7 +25,7 @@ Needs macOS 14+ on Apple silicon and the Xcode Command Line Tools (`xcode-select
 ```sh
 git clone https://github.com/CyberIce2077/fuji.git
 cd fuji
-make install   # builds build/Fuji.app, copies it to /Applications and opens it
+make install   # builds build.noindex/Fuji.app, copies it to /Applications and opens it
 ```
 
 `make check` runs the protocol self-test. `make clean` removes the build.
