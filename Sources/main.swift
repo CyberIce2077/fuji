@@ -15,25 +15,35 @@ import SwiftUI
     @Published var from = positions.firstIndex(of: "CapsLock")!
     @Published var to = usages["ControlLeft"]!
     @Published var autoOff = Agent.installed
-    var keyboard: Keyboard?
+    @Published var connected = false
+    @Published var saved: [UInt8] = [] // last settings loaded or saved; empty until the keyboard has been read
+    var pending: Task<Void, Never>?
+
+    init() {
+        // Don't lose a change made just before quitting.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { self.save() }
+        }
+    }
 
     func connect() {
         do {
             let kb = try Keyboard()
             firmware = try kb.firmware()
             keymap = try kb.keymap()
-            keyboard = kb
             effect = try kb.currentEffect()
             loadParams()
+            saved = settings
+            connected = true
             status = ""
         } catch {
-            keyboard = nil
+            connected = false
             status = "\(error)"
         }
     }
 
     func loadParams() {
-        guard let p = try? keyboard?.params(effect) else { return }
+        guard let p = try? Keyboard().params(effect) else { return }
         // Fn-key brightness can sit above the app scale; widen the slider rather than clamp it.
         brightnessRange = max(brightnessMax, Double(p[0]))
         brightness = Double(p[0])
@@ -51,21 +61,36 @@ import SwiftUI
         }
     }
 
-    func save() {
-        guard let kb = keyboard else { return connect() }
+    // What belongs on the keyboard, in the Agent.savedKey layout.
+    var settings: [UInt8] {
         let c = NSColor(color).usingColorSpace(.sRGB) ?? .white
         let flags = UInt8(speed - 1) | (dirs.isEmpty ? 0 : direction) | (rainbow ? 0x80 : 0)
         // Picker colors can land outside sRGB (components < 0 or > 1), so clamp before converting.
         let byte = { (v: CGFloat) in UInt8((min(max(v, 0), 1) * 255).rounded()) }
-        let params: [UInt8] = [UInt8(brightness.rounded()), 0xff, flags,
-            byte(c.redComponent), byte(c.greenComponent), byte(c.blueComponent)]
+        return [effect, UInt8(brightness.rounded()), 0xff, flags,
+                byte(c.redComponent), byte(c.greenComponent), byte(c.blueComponent)] + keymap
+    }
+
+    // Sliders and the color picker change many times a second; write once they settle.
+    func saveSoon() {
+        pending?.cancel()
+        pending = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { save() }
+        }
+    }
+
+    func save() {
+        guard !saved.isEmpty, settings != saved || !connected else { return }
+        // Keep the Mac's copy first: if the keyboard is unplugged, the helper or Retry writes it later.
+        saved = settings
+        UserDefaults.standard.set(Data(saved), forKey: Agent.savedKey)
         do {
-            try kb.setLighting(effect, params)
-            try kb.setKeymap(keymap)
-            UserDefaults.standard.set(Data([effect] + params + keymap), forKey: Agent.savedKey)
+            try Agent.restore(Keyboard())
+            connected = true
             status = "Saved to keyboard."
         } catch {
-            keyboard = nil
+            connected = false
             status = "\(error)"
         }
     }
@@ -112,6 +137,7 @@ struct ContentView: View {
                 ColorPicker("Color", selection: $model.color, supportsOpacity: false)
                     .disabled(model.rainbow)
             }
+            .disabled(model.saved.isEmpty)
             Section("Key remaps") {
                 ForEach(model.remaps, id: \.self) { pos in
                     let target = targets.first { $0.value == model.keymap[2 * pos] }?.key
@@ -135,20 +161,22 @@ struct ContentView: View {
                     Button("Reset all keys") { for pos in model.remaps { model.remap(pos, to: nil) } }
                 }
             }
+            .disabled(model.saved.isEmpty)
             Section {
                 Toggle("Lights off when the Mac sleeps, locks or shuts down",
                        isOn: Binding(get: { model.autoOff }, set: { model.setAutoOff($0) }))
             } footer: {
-                Text("Runs a tiny background helper that starts at login. It also re-applies your saved settings when you log in, unlock or plug the keyboard in.")
+                Text("Runs a tiny background helper that starts at login. It also re-applies your settings when you log in, unlock or plug the keyboard in.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             HStack {
-                Text(model.keyboard == nil ? model.status : "Firmware \(model.firmware)\n\(model.status)")
+                Text(!model.connected ? model.status : "Firmware \(model.firmware)\n\(model.status)")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button(model.keyboard == nil ? "Retry" : "Save to Keyboard") { model.save() }
-                    .keyboardShortcut("s")
-                    .buttonStyle(.borderedProminent)
+                if !model.connected {
+                    Button("Retry") { model.saved.isEmpty ? model.connect() : model.save() }
+                        .buttonStyle(.borderedProminent)
+                }
             }
         }
         .formStyle(.grouped)
@@ -156,6 +184,7 @@ struct ContentView: View {
         .frame(width: 440)
         .fixedSize(horizontal: false, vertical: true)
         .onAppear { model.connect() }
+        .onChange(of: model.settings) { model.saveSoon() }
     }
 }
 

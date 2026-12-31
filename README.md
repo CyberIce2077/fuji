@@ -5,7 +5,7 @@
 A tiny native macOS app for the **Dark Project 87 Fuji** keyboard (sold as Dark Project One KD87A Fuji).
 The official configurator no longer works, so this replaces it.
 
-Settings are written into the keyboard's own memory. Open Fuji, set things up, press **Save to Keyboard**, quit.
+Settings are written into the keyboard's own memory. Open Fuji, set things up, quit: every change is saved to the keyboard as you make it.
 The keyboard keeps its lighting and key remaps on any computer, and nothing needs to keep running.
 
 <p align="center"><img src="docs/screenshot.png" width="440" alt="Fuji window"></p>
@@ -46,9 +46,9 @@ LaunchAgent (`~/Library/LaunchAgents/io.github.cyberice2077.fuji.agent.plist`) t
 
 The helper has no window and no Dock icon. Turn the toggle off to remove it.
 
-**Save to Keyboard** also keeps a copy of your settings on the Mac. At login, unlock, wake and
+Fuji also keeps a copy of your settings on the Mac. At login, unlock, wake and
 when the keyboard is plugged in, the helper compares the keyboard with that copy and writes it back if they differ.
-So lighting changed with the keyboard's own Fn keys lasts only until then; use Save to Keyboard to keep a change.
+So lighting changed with the keyboard's own Fn keys lasts only until then; change it in Fuji to keep it.
 It points at wherever Fuji was when you enabled it, so install to /Applications first.
 
 ## Supported keyboards

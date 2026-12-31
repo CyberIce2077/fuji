@@ -8,7 +8,7 @@ import IOKit.hid
 enum Agent {
     static let label = "io.github.cyberice2077.fuji.agent"
     static let parkedKey = "parkedLighting" // [effect, brightness, 0xff, flags, r, g, b]
-    static let savedKey = "savedSettings" // [effect, 6 params, 218 keymap], written on Save to Keyboard
+    static let savedKey = "savedSettings" // [effect, 6 params, 218 keymap], written on every change in the window
     static var plist: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist")
     }
@@ -31,17 +31,17 @@ enum Agent {
             guard (try? kb.setLighting(b[0], Array(b[1...]))) != nil else { return }
             UserDefaults.standard.removeObject(forKey: parkedKey)
         }
-        restore(kb)
+        try? restore(kb)
     }
 
     // The keyboard has been seen dropping back to factory rainbow after losing power (reboot, undocking),
     // so rewrite the last saved settings whenever the keyboard no longer matches them.
-    static func restore(_ kb: Keyboard) {
-        guard let d = UserDefaults.standard.data(forKey: savedKey), d.count == 225,
-              let e = try? kb.currentEffect(), let p = try? kb.params(e), let m = try? kb.keymap() else { return }
+    static func restore(_ kb: Keyboard) throws {
+        guard let d = UserDefaults.standard.data(forKey: savedKey), d.count == 225 else { return }
+        let e = try kb.currentEffect(), p = try kb.params(e), m = try kb.keymap()
         let s = [UInt8](d)
-        if [e] + p != Array(s[..<7]) { try? kb.setLighting(s[0], Array(s[1..<7])) }
-        if m != Array(s[7...]) { try? kb.setKeymap(Array(s[7...])) }
+        if [e] + p != Array(s[..<7]) { try kb.setLighting(s[0], Array(s[1..<7])) }
+        if m != Array(s[7...]) { try kb.setKeymap(Array(s[7...])) }
     }
 
     // USB can take a moment to come back after wake, so try again shortly after.
