@@ -11,7 +11,7 @@ import IOKit.hid
 struct Failure: Error, CustomStringConvertible { let description: String }
 
 enum Cmd: UInt8 {
-    case selectEffect = 4, effectParams = 5, writeColors = 7, writeKeymap = 9
+    case selectEffect = 4, effectParams = 5, writeKeymap = 9
     case version = 129, readEffect = 132, readParams = 133, readKeymap = 137
 }
 
@@ -28,10 +28,6 @@ func packet(_ cmd: Cmd, index: UInt8 = 0, length: Int, payload: [UInt8] = []) ->
 final class Keyboard {
     let manager = IOHIDManagerCreate(kCFAllocatorDefault, 0)
     let device: IOHIDDevice
-    // The window and the helper are two processes; O_EXLOCK makes one wait until the other is done with the
-    // keyboard, and its modification time is when it was last changed.
-    // So never hold two of these at once.
-    private let lock = open(NSTemporaryDirectory() + "fuji.lock", O_CREAT | O_RDWR | O_EXLOCK, 0o600)
 
     static let matching = [0x1513, 0x1514].map {
         [kIOHIDVendorIDKey: 0x1a2c, kIOHIDProductIDKey: $0,
@@ -48,29 +44,10 @@ final class Keyboard {
         self.device = device
     }
 
-    deinit { close(lock) }
-
-    var iso: Bool { IOHIDDeviceGetProperty(device, kIOHIDProductIDKey as CFString) as? Int != 0x1514 }
-
-    // The official app sends two or three commands when you press Save, then nothing. More than that in a row hangs the
-    // keyboard until it's replugged: a second change 60 ms after the first did it three times. So after a change it gets
-    // half a second of rest (400 ms was always enough), whichever process comes next.
-    private static let rest = 0.5
-    private var picking = false // an effect was just selected, so its colors may follow at once
-
     func write(_ p: [UInt8]) throws {
-        let cmd = Cmd(rawValue: p[6])
-        if !(picking && cmd == .writeColors) {
-            var file = stat()
-            fstat(lock, &file)
-            let wait = Self.rest - Date().timeIntervalSince1970 + Double(file.st_mtimespec.tv_sec) + Double(file.st_mtimespec.tv_nsec) / 1e9
-            if wait > 0 { usleep(UInt32(min(wait, Self.rest) * 1_000_000)) }
-        }
         let r = IOHIDDeviceSetReport(device, kIOHIDReportTypeFeature, 0, p, p.count)
-        guard r == kIOReturnSuccess else { throw Failure(description: "Write failed (0x\(String(UInt32(bitPattern: r), radix: 16))).") }
+        guard r == kIOReturnSuccess else { throw Failure(description: "Write failed (0x\(String(r, radix: 16))).") }
         usleep(50_000) // the official app waits 50 ms between reports
-        picking = cmd == .selectEffect
-        if [.selectEffect, .writeColors, .writeKeymap].contains(cmd) { futimes(lock, nil) }
     }
 
     func read(_ cmd: Cmd, index: UInt8 = 0, length: Int) throws -> [UInt8] {
@@ -88,15 +65,13 @@ final class Keyboard {
         String(decoding: try read(.version, index: 1, length: 83).prefix { $0 != 0 }, as: UTF8.self)
     }
 
-    // Only right for effects 0-2: for the others the keyboard keeps reporting the last of those it showed.
     func currentEffect() throws -> UInt8 { try read(.readEffect, length: 1)[0] }
 
     // [brightness, 0xff, flags, r, g, b]; flags = speed(0-4) | direction | 0x80 rainbow.
     func params(_ effect: UInt8) throws -> [UInt8] { Array(try read(.readParams, index: effect, length: 12)[0..<6]) }
 
     func setLighting(_ effect: UInt8, _ params: [UInt8]) throws {
-        // Effect 10 has no settings; the official app doesn't write any for it either.
-        if effect != 10 { try write(packet(.effectParams, index: effect, length: 9, payload: params)) }
+        try write(packet(.effectParams, index: effect, length: 9, payload: params))
         try write(packet(.selectEffect, length: 1, payload: [effect]))
     }
 
@@ -104,18 +79,23 @@ final class Keyboard {
     func keymap() throws -> [UInt8] { try read(.readKeymap, length: 218) }
     func setKeymap(_ map: [UInt8]) throws {
         try write(packet(.writeKeymap, length: 218, payload: map))
-    }
-
-    // 4 bytes per position: [r, g, b, 0x70], shown while effect 10 is selected. There's a command to read them (0x87),
-    // but it was seen answering with the factory colors while the keys showed others.
-    func setColors(_ map: [UInt8]) throws {
-        try write(packet(.writeColors, length: 432, payload: map))
+        // The keyboard once hung (until replugged) when read 50 ms after this write. 500 ms is a guess; raise it if that recurs.
+        usleep(450_000)
     }
 }
 
 // MARK: - Tables from the web app's Dpone 87 definitions
 
-// 100% on the official app's scale. The keyboard's own Fn keys were seen storing 212, so raise this if 100% looks dim.
+enum Dir { case none, four, clock }
+
+let effects: [(name: String, id: UInt8, dir: Dir)] = [
+    ("Wave", 0, .four), ("Solid", 1, .none), ("Breathing", 2, .none), ("Reactive", 3, .none),
+    ("Winnower", 4, .clock), ("Color Cycle", 5, .none), ("Plum Flower", 6, .none), ("Shoot", 7, .none),
+    ("Spiral Wave", 8, .clock),
+]
+let fourDirs: [(String, UInt8)] = [("Right", 0x00), ("Up", 0x10), ("Left", 0x20), ("Down", 0x30)]
+let clockDirs: [(String, UInt8)] = [("Clockwise", 0x00), ("Counter-clockwise", 0x10)]
+// Official app's scale. The keyboard's own Fn keys were seen storing 212, so raise this if 100% looks dim.
 let brightnessMax = 127.0
 
 // Keymap positions. K42 is ISO # (ANSI \), K64 is ISO \ next to left Shift.
@@ -150,7 +130,7 @@ let usages: [String: UInt8] = {
 let targets = usages.sorted { $0.value < $1.value }
 
 // "KeyA" -> "A", "ControlLeft" -> "Left Control", "MetaLeft" -> "Left ⌘".
-func keyName(_ code: String) -> String {
+func label(_ code: String) -> String {
     let special = ["K42": "# (ISO)", "K64": "\\ (ISO)", "Hash": "# (ISO)", "IntlBackslash": "\\ (ISO)", "Backquote": "`",
                    "Minus": "-", "Equal": "=", "BracketLeft": "[", "BracketRight": "]", "Backslash": "\\", "Semicolon": ";",
                    "Quote": "'", "Comma": ",", "Period": ".", "Slash": "/"]
@@ -170,8 +150,7 @@ func selftest() {
     precondition(packet(.writeKeymap, length: 218)[4...5] == [218, 0])
     precondition(positions.count * 2 == 218 && positions[58] == "CapsLock" && usages["KeyA"] == 4 && usages["F12"] == 69)
     precondition(physicalKeys.count == 87)
-    precondition(keyName("KeyA") == "A" && keyName("ControlLeft") == "Left Control" && keyName("MetaRight") == "Right ⌘"
-        && keyName("ArrowUp") == "Up Arrow" && keyName("PageUp") == "PageUp")
-    lookSelftest()
+    precondition(label("KeyA") == "A" && label("ControlLeft") == "Left Control" && label("MetaRight") == "Right ⌘"
+        && label("ArrowUp") == "Up Arrow" && label("PageUp") == "PageUp")
     print("ok")
 }

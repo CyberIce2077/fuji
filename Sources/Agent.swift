@@ -4,12 +4,11 @@ import IOKit.hid
 // Optional background mode, started at login by a LaunchAgent: lights off on lock, display sleep,
 // system sleep and shutdown; back on, with the last saved settings, at login, unlock, wake and whenever
 // the keyboard is plugged in (e.g. through a dock). The keyboard has no
-// idle/sleep setting of its own, so "off" is brightness 0 (or every key black).
+// idle/sleep setting of its own, so "off" is brightness 0, with the lit settings parked in UserDefaults.
 enum Agent {
     static let label = "io.github.cyberice2077.fuji.agent"
-    // [effect, 6 params, 218 keymap], plus 432 key colors with effect 10. Written on every change in the window.
-    // This, not the keyboard, is what's true: the keyboard can lose its settings, and misreports its effect and colors.
-    static let savedKey = "savedSettings"
+    static let parkedKey = "parkedLighting" // [effect, brightness, 0xff, flags, r, g, b]
+    static let savedKey = "savedSettings" // [effect, 6 params, 218 keymap], written on Save to Keyboard
     static var plist: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist")
     }
@@ -17,53 +16,38 @@ enum Agent {
     static var locked = false
     static let hotplug = IOHIDManagerCreate(kCFAllocatorDefault, 0)
 
-    static var saved: [UInt8]? {
-        guard let d = UserDefaults.standard.data(forKey: savedKey), d.count == 225 || d.count == 657 else { return nil }
-        return [UInt8](d)
-    }
-
-    static var dark = false // already off, so the display going to sleep after the lock doesn't write it all again
-
     static func off() {
-        guard !dark, let kb = try? Keyboard() else { return }
-        // Never changed in Fuji: remember what the keyboard shows now, to have something to go back to.
-        if saved == nil, let e = try? kb.currentEffect(), let p = try? kb.params(e), let m = try? kb.keymap() {
-            UserDefaults.standard.set(Data([e] + p + m), forKey: savedKey)
+        guard UserDefaults.standard.data(forKey: parkedKey) == nil, let kb = try? Keyboard(),
+              let effect = try? kb.currentEffect(), var p = try? kb.params(effect) else { return }
+        UserDefaults.standard.set(Data([effect] + p), forKey: parkedKey)
+        p[0] = 0
+        try? kb.setLighting(effect, p)
+    }
+
+    static func on() {
+        guard !locked, let kb = try? Keyboard() else { return }
+        if let d = UserDefaults.standard.data(forKey: parkedKey), d.count == 7 {
+            let b = [UInt8](d)
+            guard (try? kb.setLighting(b[0], Array(b[1...]))) != nil else { return }
+            UserDefaults.standard.removeObject(forKey: parkedKey)
         }
-        guard let s = saved else { return }
-        do {
-            if s.count > 225 { try kb.setColors([UInt8](repeating: 0, count: 432)) } else { try kb.setLighting(s[0], [0] + s[2..<7]) }
-            dark = true
-        } catch {}
-        try? kb.setKeymap(Array(s[7..<225])) // see putLights: the password is typed next
+        restore(kb)
     }
 
-    @discardableResult static func on() -> Bool {
-        guard !locked, let s = saved else { return true }
-        guard (try? put(s, on: Keyboard())) != nil else { return false }
-        dark = false
-        return true
-    }
-
-    // Puts lighting and key map on the keyboard.
-    static func put(_ s: [UInt8], on kb: Keyboard) throws {
-        try putLights(s, on: kb)
-        try kb.setKeymap(Array(s[7..<225]))
-    }
-
-    // Only the lighting, and only what differs from what it was last given. The key map must be written after it, changed or
-    // not: a lighting change damages the one the keyboard works with (Spiral Wave kills T and Y), while it keeps reporting
-    // the map as it should be.
-    static func putLights(_ s: [UInt8], after old: [UInt8]? = nil, on kb: Keyboard) throws {
-        let painted = s[0] == 10
-        // While painted, the lighting's own color and brightness don't count.
-        if old == nil || (painted ? old![0] != 10 : Array(old![..<7]) != Array(s[..<7])) { try kb.setLighting(s[0], Array(s[1..<7])) }
-        if painted, old == nil || old![0] != 10 || old![225...] != s[225...] { try kb.setColors(Array(s[225...])) }
+    // The keyboard has been seen dropping back to factory rainbow after losing power (reboot, undocking),
+    // so rewrite the last saved settings whenever the keyboard no longer matches them.
+    static func restore(_ kb: Keyboard) {
+        guard let d = UserDefaults.standard.data(forKey: savedKey), d.count == 225,
+              let e = try? kb.currentEffect(), let p = try? kb.params(e), let m = try? kb.keymap() else { return }
+        let s = [UInt8](d)
+        if [e] + p != Array(s[..<7]) { try? kb.setLighting(s[0], Array(s[1..<7])) }
+        if m != Array(s[7...]) { try? kb.setKeymap(Array(s[7...])) }
     }
 
     // USB can take a moment to come back after wake, so try again shortly after.
     static func onSoon() {
-        if !on() { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { on() } }
+        on()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { on() }
     }
 
     // The helper shares Fuji's bundle, so macOS thinks Fuji is already open and sends clicks on its icon
@@ -100,7 +84,6 @@ enum Agent {
         // Fires when the keyboard is plugged in, and once at login if it already is.
         IOHIDManagerSetDeviceMatchingMultiple(hotplug, Keyboard.matching)
         IOHIDManagerRegisterDeviceMatchingCallback(hotplug, { _, _, _, _ in
-            Agent.dark = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Agent.onSoon() } // let it boot first
         }, nil)
         IOHIDManagerScheduleWithRunLoop(hotplug, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
