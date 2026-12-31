@@ -12,12 +12,16 @@ $(BIN): Sources/*.swift Info.plist Resources/AppIcon.icns
 check: $(BIN)
 	$(BIN) --selftest
 
+AGENT := io.github.cyberice2077.fuji.agent
+AGENT_PLIST := $(HOME)/Library/LaunchAgents/$(AGENT).plist
+
 install: $(BIN)
+	@# launchd pins the helper (if enabled) to the old build's signature, so unload it and load it again after the copy.
+	-launchctl bootout gui/$$(id -u)/$(AGENT) 2>/dev/null
 	-pkill -x Fuji
 	rm -rf /Applications/Fuji.app
 	cp -R $(APP) /Applications/
-	@# Restart the background helper (if enabled) on the new binary.
-	-launchctl kickstart -k gui/$$(id -u)/io.github.cyberice2077.fuji.agent 2>/dev/null
+	if [ -f "$(AGENT_PLIST)" ]; then launchctl bootstrap gui/$$(id -u) "$(AGENT_PLIST)"; fi
 	open /Applications/Fuji.app
 
 clean:
