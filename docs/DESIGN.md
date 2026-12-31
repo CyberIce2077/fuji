@@ -55,8 +55,7 @@ The system's monospaced font everywhere. Page titles 22 heavy, the picked key 20
 | `Scanlines` | Faint lines over the whole window, like a CRT |
 | `Picker` | Our own color picker: a square, a hue strip and a hex field. macOS's panel isn't used |
 
-The pointer is a hand over everything that can be clicked. Controls keep their focus rings and accessibility names. With
-Reduce Motion on, the effects in the picture stand still.
+The pointer is a hand over everything that can be clicked. Controls keep their focus rings and accessibility names.
 
 ## Words
 
@@ -71,12 +70,13 @@ Reduce Motion on, the effects in the picture stand still.
 
 ## The keyboard
 
-- **Lighting:** a lit key has its color in its outline and legend, a faint tint on its face and some light in the gaps
+- **Lighting:** a lit key has its color in its outline, legend and face, with some light in the gaps
   around it. Selected keys get an orange outline and no tint, so their color still shows.
 - **Keys:** nothing is lit. A changed key says what it does now in orange, under what's printed on it in small `ember`.
-- **Effects and styles.** An *effect* is played by the keyboard's own chip; the picture starts when it does, but its
-  motion is drawn after the effect's name, not measured. A *style* is painted: one color per key, so there the picture is
-  exact. A new style goes in `styles` and `Look.paint` in `Sources/Look.swift`, and the picture follows by itself.
+- **Effects and styles.** An *effect* is played by the keyboard's own chip. A *style* is painted: one color per key.
+- **The picture stands still.** The keyboard doesn't tell where a moving effect is, so a moving picture falls out of step
+  with it, which looks broken. It shows the effect's colors, or its color, and leaves the motion to the keys.
+- A new style goes in `styles` and `Look.paint` in `Sources/Look.swift`, and the picture follows by itself.
 
 ## App icon
 

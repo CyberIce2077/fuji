@@ -10,7 +10,6 @@ final class Model {
     var onUpdate: () -> Void = {}
     private(set) var link = Link.standby { didSet { if link != oldValue { onUpdate() } } }
     private(set) var firmware = "", problem = ""
-    private(set) var started = 0.0 // when the keyboard was last given an effect, which starts it over
     var look = Look() { didSet { if look != oldValue { changed() } } }
     var keymap = [UInt8](repeating: 0, count: 218) { didSet { if keymap != oldValue { changed() } } }
     private var loaded = false
@@ -91,7 +90,6 @@ final class Model {
             DispatchQueue.main.async {
                 self.busy = false
                 if case .failure(let e) = r { return self.fail(e) }
-                if old.map({ $0[0] != s[0] }) ?? true { self.started = Date().timeIntervalSinceReferenceDate }
                 if self.link != .offline { self.link = .online }
                 self.sent = s
                 self.push()

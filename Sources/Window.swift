@@ -145,12 +145,11 @@ final class LightingPage: NSObject {
         if !custom { selection = [] }
         if !look.mixes { tab = 0 }
         keyboard.look = look
-        keyboard.started = model.started
         keyboard.picks = custom
         keyboard.selected = selection
         help.stringValue = custom ? "Click a key, or drag a box over several. Shift adds to them." : "Pick CUSTOM to color single keys."
         for (name, chip) in kinds { chip.on = name == look.effect }
-        rainbow.isHidden = look.painted || look.effect == "Color Cycle"
+        rainbow.isHidden = !look.canRainbow
         rainbow.on = look.rainbow
         tabs[1].isHidden = !look.mixes
         tabs[0].isHidden = !look.mixes
@@ -194,7 +193,7 @@ final class LightingPage: NSObject {
             look.main = c
             if look.effect == "Custom" { look.keys = [:] }
         }
-        if !look.painted, look.effect != "Color Cycle" { look.rainbow = false } // or the color wouldn't show
+        if look.canRainbow { look.rainbow = false } // or the color wouldn't show
         model.look = look
     }
 

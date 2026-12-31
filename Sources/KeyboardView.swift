@@ -5,7 +5,6 @@ final class KeyboardView: NSView {
     enum Mode { case lights, keys }
 
     var look = Look() { didSet { if look != oldValue { needsDisplay = true } } }
-    var started = 0.0 // when the effect began, so the picture runs from the same point
     var targets: [Int: String] = [:] { didSet { if targets != oldValue { needsDisplay = true } } } // Keys: what the changed ones do
     var selected: Set<Int> = [] { didSet { if selected != oldValue { needsDisplay = true } } }
     var picks = true { didSet { if picks != oldValue { hovered = nil; window?.invalidateCursorRects(for: self) } } } // can keys be clicked?
@@ -13,7 +12,6 @@ final class KeyboardView: NSView {
     private let mode: Mode
     private var hovered: Int? { didSet { if hovered != oldValue { needsDisplay = true } } }
     private var anchor = NSPoint.zero, kept: Set<Int> = [], band: NSRect? // a drag from the anchor adds to what's kept
-    private var timer: Timer?
 
     init(_ mode: Mode) {
         self.mode = mode
@@ -22,13 +20,6 @@ final class KeyboardView: NSView {
         setAccessibilityRole(.image)
         setAccessibilityLabel("Keyboard")
         heightAnchor.constraint(equalTo: widthAnchor, multiplier: (board.height + 0.5) / (board.width + 0.5)).isActive = true
-        guard mode == .lights else { return }
-        timer = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in
-            guard let self, look.moves, !isHiddenOrHasHiddenAncestor, window?.occlusionState.contains(.visible) == true,
-                  !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-            needsDisplay = true
-        }
-        RunLoop.main.add(timer!, forMode: .common) // also while a slider is being dragged
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -57,15 +48,14 @@ final class KeyboardView: NSView {
         let body = cut(bounds.insetBy(dx: 0.5, dy: 0.5), 12, flipped: true)
         NSColor.black.setFill()
         body.fill()
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let time = still ? 1.2 : Date().timeIntervalSinceReferenceDate - started
-        let lights = mode == .lights ? Dictionary(uniqueKeysWithValues: spots.keys.map { ($0, look.light($0, time)) }) : [:]
+        let level = Double(look.brightness) / 100
+        let lights = mode == .lights ? Dictionary(uniqueKeysWithValues: spots.keys.map { ($0, look.light($0)) }) : [:]
         // The light under the keys first, so it shows in the gaps between them.
-        for (i, (c, level)) in lights where level > 0.01 {
-            c.withAlphaComponent(0.3 * level).setFill()
+        for (i, c) in lights {
+            c.withAlphaComponent(0.5 * level).setFill()
             NSBezierPath(rect: frame(i)!.insetBy(dx: -2, dy: -2)).fill()
         }
-        for i in spots.keys { drawKey(i, lights[i]) }
+        for i in spots.keys { drawKey(i, lights[i].map { ($0, level) }) }
         Eva.line.setStroke()
         body.stroke()
         if let band {
@@ -82,10 +72,10 @@ final class KeyboardView: NSView {
         color("14110e").setFill()
         p.fill()
         if let (c, level) = light {
-            c.withAlphaComponent(0.22 * level).setFill()
+            c.withAlphaComponent(0.45 * level).setFill()
             p.fill()
             edge = Eva.line.blended(withFraction: min(1, level * 1.2), of: c) ?? c
-            ink = Eva.line.blended(withFraction: min(1, 0.15 + level), of: c.blended(withFraction: 0.3, of: .white) ?? c) ?? c
+            ink = Eva.line.blended(withFraction: min(1, 0.15 + level), of: c.blended(withFraction: 0.45, of: .white) ?? c) ?? c
         } else if new != nil {
             ink = Eva.orange
         }

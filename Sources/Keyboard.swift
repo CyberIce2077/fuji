@@ -95,7 +95,8 @@ final class Keyboard {
     func params(_ effect: UInt8) throws -> [UInt8] { Array(try read(.readParams, index: effect, length: 12)[0..<6]) }
 
     func setLighting(_ effect: UInt8, _ params: [UInt8]) throws {
-        try write(packet(.effectParams, index: effect, length: 9, payload: params))
+        // Effect 10 has no settings; the official app doesn't write any for it either.
+        if effect != 10 { try write(packet(.effectParams, index: effect, length: 9, payload: params)) }
         try write(packet(.selectEffect, length: 1, payload: [effect]))
     }
 

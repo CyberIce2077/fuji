@@ -39,14 +39,15 @@ struct Look: Codable, Equatable {
     var painted: Bool { kind.id == 10 }
     var mixes: Bool { effect == "Gradient" || effect == "Duo" }                           // uses the second color
     var moves: Bool { !painted && effect != "Solid" }
-    var ownColors: Bool { effect == "Spectrum" || effect == "Color Cycle" || !painted && rainbow }
+    var canRainbow: Bool { !painted && effect != "Solid" && effect != "Color Cycle" } // Solid is one color whatever it's told
+    var ownColors: Bool { effect == "Spectrum" || effect == "Color Cycle" || canRainbow && rainbow }
     var dirs: [(String, String, UInt8)] { kind.dir == .four ? fourDirs : kind.dir == .clock ? clockDirs : [] }
 
     // In Agent.savedKey's layout, with the key map in the middle.
     func bytes(keymap: [UInt8]) -> [UInt8] {
         let way = dirs.contains { $0.2 == direction } ? direction : 0
         let level = Double(brightness) / 100, id = kind.id
-        var out: [UInt8] = [id, UInt8((level * brightnessMax).rounded()), 0xff, UInt8(speed - 1) | way | (rainbow ? 0x80 : 0)] + rgb(color(main)) + keymap
+        var out: [UInt8] = [id, UInt8((level * brightnessMax).rounded()), 0xff, UInt8(speed - 1) | way | (rainbow && effect != "Solid" ? 0x80 : 0)] + rgb(color(main)) + keymap
         guard id == 10 else { return out }
         for i in 0..<108 {
             // Every key goes in its own color; dimming is ours, since effect 10 has no brightness.
@@ -76,27 +77,18 @@ struct Look: Codable, Equatable {
         }
     }
 
-    // What a key looks like at a time, for the picture. The keyboard's own effects are drawn after their names and can't
-    // be in step with it: it doesn't tell where it is.
-    func light(_ i: Int, _ time: Double) -> (NSColor, Double) {
-        let full = Double(brightness) / 100
-        if painted { return (paint(i), full) }
-        let p = place(i), t = time * [0.35, 0.6, 1, 1.5, 2.2][speed - 1]
-        let x = (p.x - 0.5) * 2.9, y = p.y - 0.5, far = (x * x + y * y).squareRoot() / 1.5, turn = atan2(y, x) / (2 * .pi) * (direction == 0x10 ? -1 : 1)
-        func fall(_ v: Double) -> Double { let f = v - floor(v); return max(0, 1 - f / 0.6) } // a bright head and a fading tail
-        var tint = p.x, level = 1.0
+    // What a key looks like in the picture. It stands still: the keyboard doesn't tell where a moving effect is, so a
+    // moving picture would never be in step with it. The colors are the real ones.
+    func light(_ i: Int) -> NSColor {
+        if painted { return paint(i) }
+        guard ownColors else { return color(main) }
+        let p = place(i), x = (p.x - 0.5) * 2.9, y = p.y - 0.5, far = (x * x + y * y).squareRoot() / 1.5
         switch effect {
-        case "Wave": tint = along(p) - t / 3; level = rainbow ? 1 : 0.5 + 0.5 * sin(2 * .pi * tint)
-        case "Breathing": level = 0.5 - 0.5 * cos(2 * .pi * t / 4)
-        case "Reactive": level = noise(i, Int(floor(t + noise(i, 7)))) > 0.93 ? fall(t + noise(i, 7)) : 0
-        case "Winnower": tint = turn - t / 4; level = rainbow ? 1 : fall(2 * tint)
-        case "Color Cycle": return (hue(t / 8), full)
-        case "Plum Flower": tint = far - t / 3; level = rainbow ? 1 : fall(tint)
-        case "Shoot": tint = p.x - t / 2 + noise(Int(p.y * 5), 3); level = fall(-tint)
-        case "Spiral Wave": tint = turn + far - t / 3; level = rainbow ? 1 : fall(tint)
-        default: break
+        case "Winnower": return hue(atan2(y, x) / (2 * .pi))
+        case "Spiral Wave": return hue(atan2(y, x) / (2 * .pi) + far)
+        case "Plum Flower": return hue(far)
+        default: return hue(along(p) * 0.85)
         }
-        return (rainbow ? hue(tint) : color(main), full * level)
     }
 }
 
@@ -106,9 +98,6 @@ func rgb(_ c: NSColor) -> [UInt8] {
     let c = c.usingColorSpace(.sRGB) ?? c
     return [c.redComponent, c.greenComponent, c.blueComponent].map { UInt8((min(max($0, 0), 1) * 255).rounded()) }
 }
-
-// The same 0 to 1 every time for the same key and moment.
-private func noise(_ a: Int, _ b: Int) -> Double { let v = sin(Double(a) * 12.9898 + Double(b) * 78.233) * 43758.5453; return v - floor(v) }
 
 // MARK: - Where the keys are
 

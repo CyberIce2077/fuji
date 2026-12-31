@@ -51,7 +51,7 @@ Dark Project's own configurator is a web page that needs a browser with WebHID, 
 
 Colors come from 12 swatches, a picker or a hex code. Brightness works for everything, speed for whatever moves.
 
-In the picture, the painted styles and all colors are exact. The keyboard doesn't report where a moving effect is, so those are drawn after their names and won't match it frame by frame.
+The picture shows the colors, not the motion: the keyboard doesn't report where a moving effect is, so a moving picture could never keep in step with it.
 
 ## Keys
 
@@ -92,7 +92,7 @@ Also sold as Dark Project One KD87A Fuji. Check yours with `system_profiler SPUS
 
 ## If it stops answering
 
-If Fuji says **FAILED**, unplug the keyboard and plug it back in. Its settings channel hangs when it gets changes too quickly, though typing keeps working. Fuji spaces them out to prevent this, so please open an issue if it happens.
+If Fuji says **FAILED**, or keys start missing presses, unplug the keyboard for a few seconds and plug it back in. Its settings channel hangs when it gets changes too quickly, and missed presses were seen once after a lot of them. Fuji spaces them out to prevent this, so please open an issue if it happens.
 
 ## How it works
 
