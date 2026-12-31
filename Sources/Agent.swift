@@ -1,7 +1,9 @@
 import AppKit
+import IOKit.hid
 
 // Optional background mode, started at login by a LaunchAgent: lights off on lock, display sleep,
-// system sleep and shutdown; back on at unlock/wake and at the next login. The keyboard has no
+// system sleep and shutdown; back on, with the last saved settings, at login, unlock, wake and whenever
+// the keyboard is plugged in (e.g. through a dock). The keyboard has no
 // idle/sleep setting of its own, so "off" is brightness 0, with the lit settings parked in UserDefaults.
 enum Agent {
     static let label = "io.github.cyberice2077.fuji.agent"
@@ -12,6 +14,7 @@ enum Agent {
     }
     static var installed: Bool { FileManager.default.fileExists(atPath: plist.path) }
     static var locked = false
+    static let hotplug = IOHIDManagerCreate(kCFAllocatorDefault, 0)
 
     static func off() {
         guard UserDefaults.standard.data(forKey: parkedKey) == nil, let kb = try? Keyboard(),
@@ -21,44 +24,70 @@ enum Agent {
         try? kb.setLighting(effect, p)
     }
 
-    static func on(restoring: Bool = false) {
+    static func on() {
         guard !locked, let kb = try? Keyboard() else { return }
         if let d = UserDefaults.standard.data(forKey: parkedKey), d.count == 7 {
             let b = [UInt8](d)
             guard (try? kb.setLighting(b[0], Array(b[1...]))) != nil else { return }
             UserDefaults.standard.removeObject(forKey: parkedKey)
         }
-        if restoring { restore(kb) }
+        restore(kb)
     }
 
-    // The keyboard has been seen dropping back to factory rainbow after a reboot,
+    // The keyboard has been seen dropping back to factory rainbow after losing power (reboot, undocking),
     // so rewrite the last saved settings whenever the keyboard no longer matches them.
     static func restore(_ kb: Keyboard) {
         guard let d = UserDefaults.standard.data(forKey: savedKey), d.count == 225,
               let e = try? kb.currentEffect(), let p = try? kb.params(e), let m = try? kb.keymap() else { return }
         let s = [UInt8](d)
-        guard [e] + p + m != s else { return }
-        try? kb.setLighting(s[0], Array(s[1..<7]))
-        try? kb.setKeymap(Array(s[7...]))
+        if [e] + p != Array(s[..<7]) { try? kb.setLighting(s[0], Array(s[1..<7])) }
+        if m != Array(s[7...]) { try? kb.setKeymap(Array(s[7...])) }
     }
 
     // USB can take a moment to come back after wake, so try again shortly after.
-    static func onSoon(restoring: Bool = false) {
-        on(restoring: restoring)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { on(restoring: restoring) }
+    static func onSoon() {
+        on()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { on() }
     }
+
+    // The helper shares Fuji's bundle, so macOS thinks Fuji is already open and sends clicks on its icon
+    // here, turning the helper into a windowless Dock app. Pass them on to a real instance and hide again.
+    final class Delegate: NSObject, NSApplicationDelegate {
+        func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+            let mine = NSRunningApplication.current
+            let window = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier!)
+                .first { $0 != mine }
+            let config = NSWorkspace.OpenConfiguration()
+            config.createsNewApplicationInstance = true
+            if let window {
+                sender.yieldActivation(to: window)
+                window.activate(from: mine)
+            } else {
+                NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
+            }
+            sender.setActivationPolicy(.prohibited)
+            return false
+        }
+    }
+    static let delegate = Delegate()
 
     static func run() -> Never {
         let ws = NSWorkspace.shared.notificationCenter
         for n in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.willPowerOffNotification] {
             ws.addObserver(forName: n, object: nil, queue: .main) { _ in off() }
         }
-        ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in onSoon(restoring: true) }
+        ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in onSoon() }
         ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { _ in onSoon() }
         let dn = DistributedNotificationCenter.default()
         dn.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in locked = true; off() }
         dn.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in locked = false; onSoon() }
-        onSoon(restoring: true) // login: undo the shutdown lights-off, and any reset during the reboot
+        // Fires when the keyboard is plugged in, and once at login if it already is.
+        IOHIDManagerSetDeviceMatchingMultiple(hotplug, Keyboard.matching)
+        IOHIDManagerRegisterDeviceMatchingCallback(hotplug, { _, _, _, _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Agent.onSoon() } // let it boot first
+        }, nil)
+        IOHIDManagerScheduleWithRunLoop(hotplug, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+        NSApplication.shared.delegate = delegate // weak, so kept in a static
         NSApplication.shared.setActivationPolicy(.prohibited)
         NSApplication.shared.run()
         exit(0)

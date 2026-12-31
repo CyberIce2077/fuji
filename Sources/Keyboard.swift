@@ -29,11 +29,13 @@ final class Keyboard {
     let manager = IOHIDManagerCreate(kCFAllocatorDefault, 0)
     let device: IOHIDDevice
 
+    static let matching = [0x1513, 0x1514].map {
+        [kIOHIDVendorIDKey: 0x1a2c, kIOHIDProductIDKey: $0,
+         kIOHIDPrimaryUsagePageKey: 0xff00, kIOHIDPrimaryUsageKey: 2] as CFDictionary
+    } as CFArray
+
     init() throws {
-        IOHIDManagerSetDeviceMatchingMultiple(manager, [0x1513, 0x1514].map {
-            [kIOHIDVendorIDKey: 0x1a2c, kIOHIDProductIDKey: $0,
-             kIOHIDPrimaryUsagePageKey: 0xff00, kIOHIDPrimaryUsageKey: 2] as CFDictionary
-        } as CFArray)
+        IOHIDManagerSetDeviceMatchingMultiple(manager, Self.matching)
         guard let device = (IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>)?.first else {
             throw Failure(description: "Keyboard not found. Is the Dark Project 87 Fuji plugged in?")
         }
@@ -75,7 +77,11 @@ final class Keyboard {
 
     // 2 bytes per position: [usage, 0x20 = key | 0x30 = macro]; [0, 0] = stock.
     func keymap() throws -> [UInt8] { try read(.readKeymap, length: 218) }
-    func setKeymap(_ map: [UInt8]) throws { try write(packet(.writeKeymap, length: 218, payload: map)) }
+    func setKeymap(_ map: [UInt8]) throws {
+        try write(packet(.writeKeymap, length: 218, payload: map))
+        // The keyboard once hung (until replugged) when read 50 ms after this write. 500 ms is a guess; raise it if that recurs.
+        usleep(450_000)
+    }
 }
 
 // MARK: - Tables from the web app's Dpone 87 definitions

@@ -39,14 +39,16 @@ LaunchAgent (`~/Library/LaunchAgents/io.github.cyberice2077.fuji.agent.plist`) t
 | Mac | Keyboard |
 | --- | --- |
 | Screen locks, display sleeps, Mac sleeps | lights off (brightness 0, your settings are remembered) |
-| Unlock, or wake without a password | lights back as they were |
+| Unlock, or wake without a password | lights back, saved settings re-applied |
+| Keyboard plugged in (e.g. Mac docked) | saved settings re-applied |
 | Shut down or log out | lights off |
-| Next login | lights back |
+| Next login | lights back, saved settings re-applied |
 
 The helper has no window and no Dock icon. Turn the toggle off to remove it.
 
-**Save to Keyboard** also keeps a copy of your settings on the Mac. At login and after the Mac wakes from sleep,
-the helper compares the keyboard with that copy and writes it back if the keyboard has gone back to its rainbow defaults.
+**Save to Keyboard** also keeps a copy of your settings on the Mac. At login, unlock, wake and
+when the keyboard is plugged in, the helper compares the keyboard with that copy and writes it back if they differ.
+So lighting changed with the keyboard's own Fn keys lasts only until then; use Save to Keyboard to keep a change.
 It points at wherever Fuji was when you enabled it, so install to /Applications first.
 
 ## Supported keyboards
