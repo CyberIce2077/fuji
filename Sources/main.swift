@@ -15,6 +15,7 @@ final class Model {
     private var loaded = false
     private var sent: [UInt8]? // what the keyboard was last given; nil when that isn't known
     private var busy = false
+    private var keysDue = false // the lighting changed, so the key map has to be written again
     private let io = DispatchQueue(label: "keyboard") // off the main thread, so the picture never waits for it
     private let usb = IOHIDManagerCreate(kCFAllocatorDefault, 0)
 
@@ -30,7 +31,7 @@ final class Model {
         // Don't lose a change made just before quitting.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
             self.io.sync {}
-            guard self.link == .online, let s = Agent.saved, s != self.sent else { return }
+            guard self.link == .online, let s = Agent.saved, s != self.sent || self.keysDue else { return }
             try? Agent.put(s, on: Keyboard())
         }
     }
@@ -62,7 +63,7 @@ final class Model {
                 case .success(let (version, full, first)):
                     self.firmware = version
                     iso = full
-                    if let first { self.load(first); self.sent = first }
+                    if let first { self.load(first); self.sent = first } // nothing to write yet
                     self.onUpdate()
                     self.push()
                 case .failure(let e): self.fail(e)
@@ -81,16 +82,19 @@ final class Model {
     }
 
     // One write at a time. A slider moves faster than the keyboard takes changes, so when one is done only the newest goes next.
+    // The key map follows once the lighting has settled: see Agent.putLights.
     private func push() {
-        let s = look.bytes(keymap: keymap), old = sent
-        guard loaded, !busy, link != .offline, s != old else { return }
+        let s = look.bytes(keymap: keymap), old = sent, lights = s[..<7] + s[225...]
+        guard loaded, !busy, link != .offline, s != old || keysDue else { return }
+        let first = old.map { $0[..<7] + $0[225...] != lights } ?? true
         busy = true
         io.async {
-            let r = Result { try Agent.put(s, after: old, on: Keyboard()) }
+            let r = Result { first ? try Agent.putLights(s, after: old, on: Keyboard()) : try Keyboard().setKeymap(Array(s[7..<225])) }
             DispatchQueue.main.async {
                 self.busy = false
                 if case .failure(let e) = r { return self.fail(e) }
                 if self.link != .offline { self.link = .online }
+                self.keysDue = first
                 self.sent = s
                 self.push()
             }
@@ -100,6 +104,7 @@ final class Model {
     private func fail(_ e: Error) {
         guard link != .offline else { return }
         sent = nil
+        keysDue = false
         problem = "\(e)"
         link = .failed
     }

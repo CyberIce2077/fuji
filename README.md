@@ -92,7 +92,7 @@ Also sold as Dark Project One KD87A Fuji. Check yours with `system_profiler SPUS
 
 ## If it stops answering
 
-If Fuji says **FAILED**, or keys start missing presses, unplug the keyboard for a few seconds and plug it back in. Its settings channel hangs when it gets changes too quickly, and missed presses were seen once after a lot of them. Fuji spaces them out to prevent this, so please open an issue if it happens.
+If Fuji says **FAILED**, unplug the keyboard and plug it back in. Its settings channel hangs when it gets changes too quickly, though typing keeps working. Fuji spaces them out to prevent this, so please open an issue if it happens.
 
 ## How it works
 
@@ -116,6 +116,7 @@ Commands of `0x80` and above are reads; the reply echoes the header with the dat
 Learned the hard way, on firmware V0047:
 
 - **Leave it half a second of rest after a change.** A second one about 60 ms later hung the settings channel until the keyboard was replugged. 20 in a row with the rest in between were fine.
+- **Write the key map again after every lighting change.** Selecting Spiral Wave kills T and Y until the key map is written, even if `0x89` says it's fine. The firmware seems to damage its working copy.
 - **Don't believe what it says it shows.** `0x84` only ever answers 0, 1 or 2, and `0x87` can answer with the factory colors while the keys show others. So Fuji goes by its own copy.
 
 | File | |

@@ -31,7 +31,11 @@ enum Agent {
             UserDefaults.standard.set(Data([e] + p + m), forKey: savedKey)
         }
         guard let s = saved else { return }
-        dark = (try? s.count > 225 ? kb.setColors([UInt8](repeating: 0, count: 432)) : kb.setLighting(s[0], [0] + s[2..<7])) != nil
+        do {
+            if s.count > 225 { try kb.setColors([UInt8](repeating: 0, count: 432)) } else { try kb.setLighting(s[0], [0] + s[2..<7]) }
+            dark = true
+        } catch {}
+        try? kb.setKeymap(Array(s[7..<225])) // see putLights: the password is typed next
     }
 
     @discardableResult static func on() -> Bool {
@@ -41,14 +45,20 @@ enum Agent {
         return true
     }
 
-    // Puts settings on the keyboard: only what differs from what it was last given, or everything if that isn't known.
-    static func put(_ s: [UInt8], after old: [UInt8]? = nil, on kb: Keyboard) throws {
-        let painted = s[0] == 10, map = Array(s[7..<225])
+    // Puts lighting and key map on the keyboard.
+    static func put(_ s: [UInt8], on kb: Keyboard) throws {
+        try putLights(s, on: kb)
+        try kb.setKeymap(Array(s[7..<225]))
+    }
+
+    // Only the lighting, and only what differs from what it was last given. The key map must be written after it, changed or
+    // not: a lighting change damages the one the keyboard works with (Spiral Wave kills T and Y), while it keeps reporting
+    // the map as it should be.
+    static func putLights(_ s: [UInt8], after old: [UInt8]? = nil, on kb: Keyboard) throws {
+        let painted = s[0] == 10
         // While painted, the lighting's own color and brightness don't count.
         if old == nil || (painted ? old![0] != 10 : Array(old![..<7]) != Array(s[..<7])) { try kb.setLighting(s[0], Array(s[1..<7])) }
         if painted, old == nil || old![0] != 10 || old![225...] != s[225...] { try kb.setColors(Array(s[225...])) }
-        // The key map is the one thing it can be asked for, which spares its memory a write at every login.
-        if try old == nil ? kb.keymap() != map : Array(old![7..<225]) != map { try kb.setKeymap(map) }
     }
 
     // USB can take a moment to come back after wake, so try again shortly after.
