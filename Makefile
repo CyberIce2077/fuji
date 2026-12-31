@@ -24,7 +24,15 @@ install: $(BIN)
 	if [ -f "$(AGENT_PLIST)" ]; then launchctl bootstrap gui/$$(id -u) "$(AGENT_PLIST)"; fi
 	open /Applications/Fuji.app
 
+# Redraws the app icon after a change to Resources/icon or the colors.
+icon:
+	mkdir -p build.noindex/AppIcon.iconset
+	swiftc -swift-version 5 Sources/UI.swift Resources/icon/main.swift -o build.noindex/icon
+	build.noindex/icon build.noindex/AppIcon.iconset
+	iconutil -c icns build.noindex/AppIcon.iconset -o Resources/AppIcon.icns
+	cp build.noindex/AppIcon.iconset/icon_256x256.png docs/icon.png
+
 clean:
 	rm -rf build.noindex
 
-.PHONY: check install clean
+.PHONY: check install icon clean
