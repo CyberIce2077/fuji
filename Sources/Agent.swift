@@ -2,7 +2,7 @@ import AppKit
 import IOKit.hid
 
 // Optional background mode, started at login by a LaunchAgent: lights off on lock, display sleep,
-// system sleep and shutdown; back on, with the last saved settings, at login, unlock, wake and whenever
+// system sleep and shutdown; back on at login, unlock and wake. The last saved settings are also put back at login and whenever
 // the keyboard is plugged in (e.g. through a dock). The keyboard has no
 // idle/sleep setting of its own, so "off" is brightness 0, with the lit settings parked in UserDefaults.
 enum Agent {
@@ -16,32 +16,36 @@ enum Agent {
     static var locked = false
     static let hotplug = IOHIDManagerCreate(kCFAllocatorDefault, 0)
 
+    // The keyboard may have lost power, and with it the selected effect. Stays set until the settings are back on it.
+    static var replugged = true
+
+    static var saved: [UInt8]? {
+        guard let d = UserDefaults.standard.data(forKey: savedKey), d.count == 225 else { return nil }
+        return [UInt8](d)
+    }
+
+    // Locking and unlocking send one command each and read nothing: the keyboard hangs under more (see Keyboard.setLighting).
     static func off() {
-        guard UserDefaults.standard.data(forKey: parkedKey) == nil, let kb = try? Keyboard(),
-              let effect = try? kb.currentEffect(), var p = try? kb.params(effect) else { return }
-        UserDefaults.standard.set(Data([effect] + p), forKey: parkedKey)
-        p[0] = 0
-        try? kb.setLighting(effect, p)
+        guard UserDefaults.standard.data(forKey: parkedKey) == nil, let kb = try? Keyboard() else { return }
+        var lit = saved.map { Array($0[..<7]) }
+        if lit == nil, let e = try? kb.currentEffect(), let p = try? kb.params(e) { lit = [e] + p } // never saved in Fuji
+        guard let lit else { return }
+        UserDefaults.standard.set(Data(lit), forKey: parkedKey)
+        try? kb.setParams(lit[0], [0] + lit[2...])
     }
 
     static func on() {
-        guard !locked, let kb = try? Keyboard() else { return }
-        if let d = UserDefaults.standard.data(forKey: parkedKey), d.count == 7 {
-            let b = [UInt8](d)
-            guard (try? kb.setLighting(b[0], Array(b[1...]))) != nil else { return }
+        let parked = UserDefaults.standard.data(forKey: parkedKey).map { [UInt8]($0) }
+        guard !locked, replugged || parked != nil, let kb = try? Keyboard() else { return }
+        do {
+            if let s = saved ?? parked, s.count >= 7 {
+                try replugged ? kb.setLighting(s[0], Array(s[1..<7])) : kb.setParams(s[0], Array(s[1..<7]))
+            }
+            // The keyboard has been seen dropping back to factory settings after losing power (reboot, undocking).
+            if replugged, let s = saved, try kb.keymap() != Array(s[7...]) { try kb.setKeymap(Array(s[7...])) }
             UserDefaults.standard.removeObject(forKey: parkedKey)
-        }
-        restore(kb)
-    }
-
-    // The keyboard has been seen dropping back to factory rainbow after losing power (reboot, undocking),
-    // so rewrite the last saved settings whenever the keyboard no longer matches them.
-    static func restore(_ kb: Keyboard) {
-        guard let d = UserDefaults.standard.data(forKey: savedKey), d.count == 225,
-              let e = try? kb.currentEffect(), let p = try? kb.params(e), let m = try? kb.keymap() else { return }
-        let s = [UInt8](d)
-        if [e] + p != Array(s[..<7]) { try? kb.setLighting(s[0], Array(s[1..<7])) }
-        if m != Array(s[7...]) { try? kb.setKeymap(Array(s[7...])) }
+            replugged = false
+        } catch {} // onSoon tries again
     }
 
     // USB can take a moment to come back after wake, so try again shortly after.
@@ -84,6 +88,7 @@ enum Agent {
         // Fires when the keyboard is plugged in, and once at login if it already is.
         IOHIDManagerSetDeviceMatchingMultiple(hotplug, Keyboard.matching)
         IOHIDManagerRegisterDeviceMatchingCallback(hotplug, { _, _, _, _ in
+            Agent.replugged = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Agent.onSoon() } // let it boot first
         }, nil)
         IOHIDManagerScheduleWithRunLoop(hotplug, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)

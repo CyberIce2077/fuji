@@ -47,7 +47,9 @@ final class Keyboard {
     func write(_ p: [UInt8]) throws {
         let r = IOHIDDeviceSetReport(device, kIOHIDReportTypeFeature, 0, p, p.count)
         guard r == kIOReturnSuccess else { throw Failure(description: "Write failed (0x\(String(r, radix: 16))).") }
-        usleep(50_000) // the official app waits 50 ms between reports
+        // 50 ms between reports, as in the official app, but half a second after a change (commands below 0x80):
+        // the keyboard has hung until it was replugged when something followed a change too soon.
+        usleep(p[6] < 0x80 ? 500_000 : 50_000)
     }
 
     func read(_ cmd: Cmd, index: UInt8 = 0, length: Int) throws -> [UInt8] {
@@ -65,22 +67,29 @@ final class Keyboard {
         String(decoding: try read(.version, index: 1, length: 83).prefix { $0 != 0 }, as: UTF8.self)
     }
 
+    // Only right for effects 0-2: for the others the keyboard keeps reporting the last of those it showed.
     func currentEffect() throws -> UInt8 { try read(.readEffect, length: 1)[0] }
 
     // [brightness, 0xff, flags, r, g, b]; flags = speed(0-4) | direction | 0x80 rainbow.
     func params(_ effect: UInt8) throws -> [UInt8] { Array(try read(.readParams, index: effect, length: 12)[0..<6]) }
 
-    func setLighting(_ effect: UInt8, _ params: [UInt8]) throws {
+    // Enough to change how the effect already showing looks.
+    func setParams(_ effect: UInt8, _ params: [UInt8]) throws {
         try write(packet(.effectParams, index: effect, length: 9, payload: params))
-        try write(packet(.selectEffect, length: 1, payload: [effect]))
+    }
+
+    // Selecting an effect each time the lights went off or on hung the keyboard after 4 or 5 times, even 3 s apart, until
+    // it was replugged. 72 changes of only the params were fine, but 21 with reads in between weren't. So select only when
+    // needed, and don't read more than needed.
+    func setLighting(_ effect: UInt8, _ params: [UInt8]) throws {
+        try setParams(effect, params)
+        if try effect > 2 || currentEffect() != effect { try write(packet(.selectEffect, length: 1, payload: [effect])) }
     }
 
     // 2 bytes per position: [usage, 0x20 = key | 0x30 = macro]; [0, 0] = stock.
     func keymap() throws -> [UInt8] { try read(.readKeymap, length: 218) }
     func setKeymap(_ map: [UInt8]) throws {
         try write(packet(.writeKeymap, length: 218, payload: map))
-        // The keyboard once hung (until replugged) when read 50 ms after this write. 500 ms is a guess; raise it if that recurs.
-        usleep(450_000)
     }
 }
 

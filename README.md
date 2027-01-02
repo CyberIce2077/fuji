@@ -39,16 +39,16 @@ LaunchAgent (`~/Library/LaunchAgents/io.github.cyberice2077.fuji.agent.plist`) t
 | Mac | Keyboard |
 | --- | --- |
 | Screen locks, display sleeps, Mac sleeps | lights off (brightness 0, your settings are remembered) |
-| Unlock, or wake without a password | lights back, saved settings re-applied |
+| Unlock, or wake without a password | lights back |
 | Keyboard plugged in (e.g. Mac docked) | saved settings re-applied |
 | Shut down or log out | lights off |
 | Next login | lights back, saved settings re-applied |
 
 The helper has no window and no Dock icon. Turn the toggle off to remove it.
 
-**Save to Keyboard** also keeps a copy of your settings on the Mac. At login, unlock, wake and
-when the keyboard is plugged in, the helper compares the keyboard with that copy and writes it back if they differ.
-So lighting changed with the keyboard's own Fn keys lasts only until then; use Save to Keyboard to keep a change.
+**Save to Keyboard** also keeps a copy of your settings on the Mac. The helper puts all of it back at login and when the
+keyboard is plugged in, and only the saved effect's brightness, speed and color at unlock and wake.
+If you pick another effect with the keyboard's own Fn keys, its lights stay on at lock; use Save to Keyboard instead.
 It points at wherever Fuji was when you enabled it, so install to /Applications first.
 
 ## Supported keyboards
@@ -79,6 +79,11 @@ Commands of `0x80` and above are reads; the reply echoes the header with the dat
 | `0x09` | key map | 109 × `[HID usage, 0x20]`; `[0, 0]` = stock |
 | `0x81` | firmware version | ASCII |
 | `0x84` / `0x85` / `0x89` | read effect / effect settings / key map | as above |
+
+The firmware hangs until it's replugged if effects are selected (`0x04`) over and over: 4 or 5 times was enough, even
+seconds apart. Changing only the effect's settings (`0x05`) is fine, as long as there aren't many reads in between.
+So the lights go off and on with a single `0x05`.
+`0x84` only ever answers 0, 1 or 2; for other effects it keeps giving the last of those.
 
 Everything lives in two files: [`Sources/Keyboard.swift`](Sources/Keyboard.swift) (protocol) and
 [`Sources/main.swift`](Sources/main.swift) (window). [`Sources/Agent.swift`](Sources/Agent.swift) is the optional helper.

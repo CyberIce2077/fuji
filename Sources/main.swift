@@ -139,7 +139,7 @@ struct ContentView: View {
                 Toggle("Lights off when the Mac sleeps, locks or shuts down",
                        isOn: Binding(get: { model.autoOff }, set: { model.setAutoOff($0) }))
             } footer: {
-                Text("Runs a tiny background helper that starts at login. It also re-applies your saved settings when you log in, unlock or plug the keyboard in.")
+                Text("Runs a tiny background helper that starts at login. It also re-applies your saved settings when you log in or plug the keyboard in.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             HStack {
